@@ -11,16 +11,17 @@ import 'package:takvim/guncelleme/saf.dart';
 import 'package:takvim/store/ayarlar.dart';
 import 'package:takvim/sync/sha256.dart';
 
-const depo = 'tungarix/takvim-mobil';
+const depo = 'Aktenak/takvim-mobil';
+const eskiDepo = 'tungarix/takvim-mobil';
 final yeniApk = Uint8List.fromList(List.generate(13000, (i) => (i * 31 + 7) % 256));
 
-Map<String, Object?> release({Map<String, Object?> degis = const {}, String surum = '0.4.0'}) {
-  const taban = 'https://github.com/tungarix/takvim-mobil/releases/download';
+Map<String, Object?> release({Map<String, Object?> degis = const {}, String surum = '0.4.0', String hedefDepo = depo}) {
+  final taban = 'https://github.com/$hedefDepo/releases/download';
   return {
     'tag_name': 'v$surum',
     'draft': false,
     'prerelease': false,
-    'html_url': 'https://github.com/tungarix/takvim-mobil/releases/tag/v$surum',
+    'html_url': 'https://github.com/$hedefDepo/releases/tag/v$surum',
     'assets': <Object?>[
       <String, Object?>{'name': 'Takvim-$surum.apk', 'size': 58000000, 'browser_download_url': '$taban/v$surum/Takvim-$surum.apk'},
       <String, Object?>{'name': 'SHA256SUMS.txt', 'size': 90, 'browser_download_url': '$taban/v$surum/SHA256SUMS.txt'},
@@ -51,9 +52,11 @@ void main() {
 
   group('release çözümleme', () {
     test('geçerli release çözülür', () {
-      final y = yayinCoz(release(), depo)!;
+      final y = yayinCoz(release(), depo, eskiDepo: eskiDepo)!;
       expect((y.surum, y.apkBoyut, y.apkAdi), ('0.4.0', 58000000, 'Takvim-0.4.0.apk'));
       expect(y.apkUrl, endsWith('/Takvim-0.4.0.apk'));
+      expect(yayinCoz(release(hedefDepo: eskiDepo), depo, eskiDepo: eskiDepo), isNotNull);
+      expect(yayinCoz(release(degis: {'html_url': 'https://evil.example/x'}), depo, eskiDepo: eskiDepo)!.sayfaUrl, 'https://github.com/$eskiDepo/releases');
     });
 
     test('taslak, ön sürüm, kararlı olmayan etiket, eksik varlık teklif edilmez', () {
@@ -68,7 +71,7 @@ void main() {
 
     test('APK adı etiketle birebir uyuşmalı (Takvim-<sürüm>.apk); SHA256SUMS.txt şart', () {
       final r = release();
-      (r['assets']! as List)[0] = {'name': 'Takvim.apk', 'size': 5, 'browser_download_url': 'https://github.com/tungarix/takvim-mobil/releases/download/v0.4.0/Takvim.apk'};
+      (r['assets']! as List)[0] = {'name': 'Takvim.apk', 'size': 5, 'browser_download_url': 'https://github.com/Aktenak/takvim-mobil/releases/download/v0.4.0/Takvim.apk'};
       expect(yayinCoz(r, depo), isNull);
       final eski = release(surum: '0.3.0'); // etiket 0.4.0 ama APK adı 0.3.0
       expect(yayinCoz({...eski, 'tag_name': 'v0.4.0'}, depo), isNull);
@@ -97,11 +100,11 @@ void main() {
       for (final u in kotuler) {
         final r = release();
         ((r['assets']! as List)[0] as Map)['browser_download_url'] = u;
-        expect(yayinCoz(r, depo), isNull, reason: u);
+        expect(yayinCoz(r, depo, eskiDepo: eskiDepo), isNull, reason: u);
       }
       final r = release();
       ((r['assets']! as List)[0] as Map)['browser_download_url'] = 'https://objects.githubusercontent.com/x/Takvim-0.4.0.apk';
-      expect(yayinCoz(r, depo), isNotNull);
+      expect(yayinCoz(r, depo, eskiDepo: eskiDepo), isNotNull);
     });
 
     test('aynı adlı ikinci varlık yok sayılır (ilk eşleşme)', () {
@@ -152,6 +155,7 @@ void main() {
     late HttpServer sunucu;
     late List<(String, Map<String, String>)> istekler;
     var durum = 200;
+    var yolDurum = <String, int>{};
     Uint8List? apkGovde;
     var apkKes = false;
     var sonsuz = false;
@@ -177,6 +181,7 @@ void main() {
     setUp(() async {
       istekler = [];
       durum = 200;
+      yolDurum = {};
       apkGovde = null;
       apkKes = false;
       sonsuz = false;
@@ -193,8 +198,9 @@ void main() {
         final y = r.response;
         final yol = r.uri.path;
         if (yol.endsWith('/releases/latest')) {
-          if (durum != 200) {
-            y.statusCode = durum;
+          final d = yolDurum[yol] ?? durum;
+          if (d != 200) {
+            y.statusCode = d;
           } else if (basliklar['if-none-match'] == etag) {
             y.statusCode = 304;
           } else {
@@ -246,7 +252,7 @@ void main() {
 
     tearDown(() async => sunucu.close(force: true));
 
-    Ag ag() => Ag(depo: depo, surum: '0.3.0', apiTaban: adres(), ekSunucular: {'127.0.0.1'}, zamanAsimi: const Duration(seconds: 5));
+    Ag ag() => Ag(depo: depo, eskiDepo: eskiDepo, surum: '0.3.0', apiTaban: adres(), ekSunucular: {'127.0.0.1'}, zamanAsimi: const Duration(seconds: 5));
 
     Future<Directory> gecici() async {
       final d = await Directory.systemTemp.createTemp('takvim_gunc');
@@ -296,6 +302,22 @@ void main() {
       await expectLater(ag().sonYayin(), throwsA(isA<GuncellemeHatasi>().having((e) => e.kod, 'kod', 'bozuk_yanit')));
       govdeOzel = 'x' * (1024 * 1024 + 10);
       await expectLater(ag().sonYayin(), throwsA(isA<GuncellemeHatasi>().having((e) => e.kod, 'kod', 'bozuk_yanit')));
+    });
+
+    test('birincil depo 404 verince yedek depoya düşer', () async {
+      yolDurum['/repos/$depo/releases/latest'] = 404;
+      final (s, y, e) = await ag().sonYayin();
+      expect((s, y?.surum, e), ('yeni', '0.4.0', '"v1"'));
+      expect(istekler.map((i) => i.$1).toList(), ['/repos/$depo/releases/latest', '/repos/$eskiDepo/releases/latest']);
+    });
+
+    test('birincil depo 500 veya 403 verince yedeğe düşmez', () async {
+      for (final (kod, beklenen) in [(500, 'ag_hatasi'), (403, 'limit')]) {
+        istekler.clear();
+        yolDurum['/repos/$depo/releases/latest'] = kod;
+        await expectLater(ag().sonYayin(), throwsA(isA<GuncellemeHatasi>().having((e) => e.kod, 'kod', beklenen)));
+        expect(istekler.map((i) => i.$1).toList(), ['/repos/$depo/releases/latest']);
+      }
     });
 
     test('sunucu kapalıyken ağ hatası; izinsiz sunucuya istek hiç gitmez', () async {
@@ -469,6 +491,9 @@ void main() {
         'https://github.com/tungarix/takvim-mobil/releases/%2e%2e/%2e%2e/evil',
         'https://github.com/tungarix/takvim-mobil/releases/a%2Fb',
         'https://github.com:8443/tungarix/takvim-mobil/releases/download/v1/Takvim-0.4.0.apk',
+        'https://github.com/evil/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
+        'https://github.com/aktenak-evil/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
+        'https://github.com/Aktenak/takvim-mobilx/releases/download/v0.4.0/Takvim-0.4.0.apk',
         'https://api.github.com/x y',
         'https://api.github.com/x\r\nX: y',
         ' https://api.github.com/x',
@@ -476,18 +501,22 @@ void main() {
         'https://api.github.com/ı',
       ];
       for (final u in kotuler) {
-        expect(adresUygun(u, depo, const {}), isFalse, reason: u);
+        expect(adresUygun(u, depo, const {}, eskiDepo: eskiDepo), isFalse, reason: u);
       }
     });
 
     test('meşru adresler kabul edilir', () {
       for (final u in [
+        'https://api.github.com/repos/Aktenak/takvim-mobil/releases/latest',
         'https://api.github.com/repos/tungarix/takvim-mobil/releases/latest',
+        'https://github.com/Aktenak/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
         'https://github.com/tungarix/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
+        'https://github.com/aktenak/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
+        'https://github.com:443/Aktenak/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
         'https://github.com:443/tungarix/takvim-mobil/releases/download/v0.4.0/Takvim-0.4.0.apk',
         'https://objects.githubusercontent.com/github-production-release-asset/1/2?X-Amz=abc&response-content-disposition=attachment',
       ]) {
-        expect(adresUygun(u, depo, const {}), isTrue, reason: u);
+        expect(adresUygun(u, depo, const {}, eskiDepo: eskiDepo), isTrue, reason: u);
       }
     });
   });

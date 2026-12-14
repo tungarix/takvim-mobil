@@ -28,7 +28,8 @@ typedef SonYayinSonucu = (String, Yayin?, String?);
 
 class Ag {
   Ag({
-    this.depo = 'tungarix/takvim-mobil',
+    this.depo = 'Aktenak/takvim-mobil',
+    this.eskiDepo = 'tungarix/takvim-mobil',
     this.surum = '',
     this.apiTaban = 'https://api.github.com',
     this.ekSunucular = const {},
@@ -36,6 +37,7 @@ class Ag {
   });
 
   final String depo;
+  final String? eskiDepo;
   final String surum;
   final String apiTaban;
 
@@ -49,7 +51,7 @@ class Ag {
     try {
       var adres = url;
       for (var i = 0; i <= _enFazlaYonlendirme; i++) {
-        if (!adresUygun(adres, depo, ekSunucular)) throw GuncellemeHatasi('adres_izinsiz', adres);
+        if (!adresUygun(adres, depo, ekSunucular, eskiDepo: eskiDepo)) throw GuncellemeHatasi('adres_izinsiz', adres);
         final istek = await istemci.getUrl(Uri.parse(adres)).timeout(zamanAsimi);
         istek.followRedirects = false;
         istek.headers.set(HttpHeaders.userAgentHeader, 'Takvim/$surum');
@@ -87,39 +89,46 @@ class Ag {
   /// Son sürümü sorar. 304 limit yemez (ETag'in amacı). Ağ/limit hatasında [GuncellemeHatasi].
   Future<SonYayinSonucu> sonYayin([String? etag]) async {
     final baslik = {'Accept': 'application/vnd.github+json', 'If-None-Match': ?etag};
-    final HttpClient istemci;
-    final HttpClientResponse yanit;
-    try {
-      (istemci, yanit) = await _ac('$apiTaban/repos/$depo/releases/latest', baslik);
-    } on Object catch (e) {
-      throw _agHatasi(e);
-    }
-    try {
-      switch (yanit.statusCode) {
-        case 304:
-          return ('degismedi', null, etag);
-        case 404:
-          return ('yok', null, null);
-        case 403 || 429:
-          throw GuncellemeHatasi('limit', 'HTTP ${yanit.statusCode}');
-        case != 200:
-          throw GuncellemeHatasi('ag_hatasi', 'HTTP ${yanit.statusCode}');
-      }
-      final ham = await _oku(yanit, _jsonSiniri);
-      final Object? veri;
+    final yedek = eskiDepo;
+    final depolar = [depo, if (yedek != null && yedek.isNotEmpty && yedek != depo) yedek];
+    for (var i = 0; i < depolar.length; i++) {
+      final HttpClient istemci;
+      final HttpClientResponse yanit;
       try {
-        veri = jsonDecode(utf8.decode(ham));
-      } on FormatException {
-        throw const GuncellemeHatasi('bozuk_yanit', 'geçersiz JSON');
+        (istemci, yanit) = await _ac('$apiTaban/repos/${depolar[i]}/releases/latest', baslik);
+      } on Object catch (e) {
+        throw _agHatasi(e);
       }
-      final yayin = yayinCoz(veri, depo, ekSunucular: ekSunucular);
-      final yeniEtag = yanit.headers.value(HttpHeaders.etagHeader);
-      return yayin == null ? ('yok', null, yeniEtag) : ('yeni', yayin, yeniEtag);
-    } on Object catch (e) {
-      throw _agHatasi(e);
-    } finally {
-      istemci.close(force: true);
+      try {
+        switch (yanit.statusCode) {
+          case 304:
+            return ('degismedi', null, etag);
+          case 404:
+            // Taşımadan önce birincil depo yok: yedek depoyu bir kez dene.
+            if (i + 1 < depolar.length) continue;
+            return ('yok', null, null);
+          case 403 || 429:
+            throw GuncellemeHatasi('limit', 'HTTP ${yanit.statusCode}');
+          case != 200:
+            throw GuncellemeHatasi('ag_hatasi', 'HTTP ${yanit.statusCode}');
+        }
+        final ham = await _oku(yanit, _jsonSiniri);
+        final Object? veri;
+        try {
+          veri = jsonDecode(utf8.decode(ham));
+        } on FormatException {
+          throw const GuncellemeHatasi('bozuk_yanit', 'geçersiz JSON');
+        }
+        final yayin = yayinCoz(veri, depo, ekSunucular: ekSunucular, eskiDepo: eskiDepo);
+        final yeniEtag = yanit.headers.value(HttpHeaders.etagHeader);
+        return yayin == null ? ('yok', null, yeniEtag) : ('yeni', yayin, yeniEtag);
+      } on Object catch (e) {
+        throw _agHatasi(e);
+      } finally {
+        istemci.close(force: true);
+      }
     }
+    return ('yok', null, null);
   }
 
   /// Küçük bir metin dosyası (SHA256SUMS.txt).
