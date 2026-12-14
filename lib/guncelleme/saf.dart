@@ -107,7 +107,9 @@ Yayin? yayinCoz(Object? veri, String depo, {Set<String> ekSunucular = const {}, 
   if (boyut is! int || boyut <= 0 || boyut > apkEnFazlaBayt) return null;
   final apkUrl = apk['browser_download_url'], ozetUrl = ozet['browser_download_url'];
   if (!adresUygun(apkUrl, depo, ekSunucular, eskiDepo: eskiDepo) ||
-      !adresUygun(ozetUrl, depo, ekSunucular, eskiDepo: eskiDepo)) return null;
+      !adresUygun(ozetUrl, depo, ekSunucular, eskiDepo: eskiDepo)) {
+    return null;
+  }
   final sayfa = veri['html_url'];
   // Taşımadan önce yeni depo 404 verir, taşımadan sonra eski depo yönlendirir.
   final yedekDepo = (eskiDepo != null && eskiDepo.isNotEmpty) ? eskiDepo : depo;

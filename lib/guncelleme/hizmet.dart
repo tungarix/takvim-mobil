@@ -49,7 +49,9 @@ class Guncelleyici {
     final y = Yayin.fromJson(ayarlar.guncellemeKaydi['yayin']);
     if (y == null || !dahaYeniMi(y.surum, surum)) return null;
     if (!adresUygun(y.apkUrl, ag.depo, ag.ekSunucular, eskiDepo: ag.eskiDepo) ||
-        !adresUygun(y.ozetUrl, ag.depo, ag.ekSunucular, eskiDepo: ag.eskiDepo)) return null;
+        !adresUygun(y.ozetUrl, ag.depo, ag.ekSunucular, eskiDepo: ag.eskiDepo)) {
+      return null;
+    }
     return y;
   }
 
